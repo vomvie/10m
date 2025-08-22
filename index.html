@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>10분 카운트다운</title>
+  <style>
+    :root {
+      --bg: #232323;
+      --card: #121822;
+      --accent: #393844;
+      --accent-2: #375141;
+      --text: #7a7a7a;
+      --count: #f2f2f2;
+      --muted: #94a3b8;
+      --danger: #4e3b3b;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; background: radial-gradient(1000px 600px at 80% -20%, #494949, transparent), var(--bg); 
+      color: var(--count); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, Apple Color Emoji, Segoe UI Emoji, Segoe UI Symbol;
+      display: grid; place-items: center;
+    }
+    .wrap { width: min(720px, 92vw); }
+    .card { background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+            border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+            padding: 24px; }
+    .title { display:flex; align-items:center; gap:10px; margin: 2px 0 18px; }
+    .title h1 { font-size: clamp(20px, 3.5vw, 28px); margin: 0; letter-spacing: 0.2px; color: var(--muted); }
+    .title small { color: var(--muted); }
+
+    .display { font-variant-numeric: tabular-nums; text-align: center; font-weight: 700;
+               font-size: clamp(48px, 13vw, 220px); line-height: 1; margin: 10px 0 6px; }
+    .sub { text-align: center; color: var(--muted); margin-bottom: 18px; }
+
+    .controls { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; }
+    .controls input[type="number"] {
+      width: 100%; padding: 12px 14px; font-size: 16px; color: var(--text);
+      background: #303030; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; outline: none;
+    }
+    .btn { padding: 12px 16px; border-radius: 12px; border: 1px solid #323232;
+           background: #121826; color: var(--text); font-weight: 600; cursor: pointer; transition: transform .05s ease, filter .15s ease; }
+    .btn:hover { filter: brightness(1.1); }
+    .btn:active { transform: translateY(1px); }
+    .primary { background: linear-gradient(180deg, #59595d, #323232); border-color: #59595d; }
+    .success { background: linear-gradient(180deg, #59595d, #22c55e); border-color: #59595d; }
+    .danger  { background: linear-gradient(180deg, #59595d, #492f40); border-color: #59595d; }
+
+    .row { display:flex; gap:10px; align-items:center; justify-content:center; margin-top: 14px; }
+    .chip { padding: 8px 10px; border-radius: 999px; border: 1px solid rgba59595d; background:#323232; color: var(--muted);
+            cursor:pointer; font-size: 13px; }
+    .chip:hover { color: var(--text); }
+
+    .blink {
+      animation: pulse 1s steps(2, jump-none) infinite;
+    }
+    @keyframes pulse { 50% { opacity: .35 } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="title">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 2h8M9 5h6" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/><path d="M12 8v6l3 2" stroke="#e5e7eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="14" r="8" stroke="#e5e7eb" stroke-width="1.2"/></svg>
+        <h1>쉬는 시간 카운트다운</h1>
+        <small>기본 10분. 시작/일시정지/리셋 가능</small>
+      </div>
+
+      <div id="time" class="display">10:00</div>
+      <div class="sub" id="status">대기 중</div>
+
+      <div class="controls">
+        <input id="minutes" type="number" min="0" step="1" value="10" aria-label="분 설정"/>
+        <button id="start" class="btn primary" aria-label="시작">▶ 시작</button>
+        <button id="pause" class="btn" aria-label="일시정지">⏸️ 일시정지</button>
+        <button id="reset" class="btn danger" aria-label="리셋">🔁 리셋</button>
+      </div>
+
+      <div class="row">
+        <span class="chip" data-min="1">1분</span>
+        <span class="chip" data-min="5">5분</span>
+        <span class="chip" data-min="10">10분</span>
+        <span class="chip" data-min="15">15분</span>
+        <span class="chip" data-min="25">25분</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const timeEl = document.getElementById('time');
+    const statusEl = document.getElementById('status');
+    const minutesInput = document.getElementById('minutes');
+    const startBtn = document.getElementById('start');
+    const pauseBtn = document.getElementById('pause');
+    const resetBtn = document.getElementById('reset');
+    const chips = document.querySelectorAll('.chip');
+
+    let timerId = null;
+    let remainingMs = 10 * 60 * 1000; // default 10분
+    let targetTs = null;
+    let paused = true;
+    let finished = false;
+
+    function format(ms) {
+      const total = Math.max(0, Math.ceil(ms / 1000));
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    }
+
+    function render() {
+      timeEl.textContent = format(remainingMs);
+      document.title = finished ? `끝! · 00:00` : `${format(remainingMs)} · 카운트다운`;
+      timeEl.classList.toggle('blink', !paused && remainingMs <= 10_000);
+    }
+
+    function tick() {
+      const now = Date.now();
+      remainingMs = Math.max(0, targetTs - now);
+      render();
+      if (remainingMs <= 0) {
+        stop();
+        finished = true;
+        statusEl.textContent = '✅ 완료되었습니다!';
+        beep();
+        notify();
+      }
+    }
+
+    function start() {
+      const min = Math.max(0, parseInt(minutesInput.value || '0', 10));
+      if (paused && remainingMs <= 0) remainingMs = min * 60 * 1000;
+      paused = false; finished = false;
+      const now = Date.now();
+      targetTs = now + remainingMs;
+      clearInterval(timerId);
+      timerId = setInterval(tick, 100);
+      statusEl.textContent = '⏱️ 진행 중';
+      render();
+    }
+
+    function pause() {
+      if (paused) return;
+      paused = true;
+      clearInterval(timerId);
+      timerId = null;
+      remainingMs = Math.max(0, targetTs - Date.now());
+      statusEl.textContent = '⏸️ 일시정지';
+      render();
+    }
+
+    function stop() {
+      clearInterval(timerId);
+      timerId = null;
+      paused = true;
+    }
+
+    function reset() {
+      stop();
+      finished = false;
+      const min = Math.max(0, parseInt(minutesInput.value || '0', 10));
+      remainingMs = min * 60 * 1000;
+      statusEl.textContent = '🔁 리셋됨';
+      render();
+    }
+
+    function setMinutes(min) {
+      minutesInput.value = String(min);
+      remainingMs = min * 60 * 1000;
+      finished = false;
+      render();
+    }
+
+    // 간단한 알림/비프
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = 880; // A5
+        o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.001, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + 0.01);
+        o.start();
+        // 짧은 멜로디
+        setTimeout(() => { o.frequency.value = 660; }, 160);
+        setTimeout(() => { o.frequency.value = 990; }, 320);
+        setTimeout(() => { g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.05); o.stop(ctx.currentTime + 0.07); }, 520);
+      } catch {}
+    }
+
+    async function notify() {
+      try {
+        if (Notification && Notification.permission === 'granted') {
+          new Notification('카운트다운 완료', { body: '설정한 시간이 끝났습니다.' });
+        } else if (Notification && Notification.permission !== 'denied') {
+          const perm = await Notification.requestPermission();
+          if (perm === 'granted') new Notification('카운트다운 완료', { body: '설정한 시간이 끝났습니다.' });
+        }
+      } catch {}
+    }
+
+    // 이벤트 바인딩
+    startBtn.addEventListener('click', () => {
+      if (paused) {
+        remainingMs = Math.max(0, parseInt(minutesInput.value || '0', 10)) * 60 * 1000;
+      }
+      start();
+    });
+
+    pauseBtn.addEventListener('click', pause);
+    resetBtn.addEventListener('click', reset);
+
+    chips.forEach(ch => ch.addEventListener('click', () => setMinutes(parseInt(ch.dataset.min, 10))));
+
+    render();
+  </script>
+</body>
+</html>
